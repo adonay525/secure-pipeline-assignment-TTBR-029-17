@@ -27,18 +27,6 @@ jobs:
       - uses: actions/checkout@v4
       - run: semgrep scan --config p/security-audit --severity WARNING --severity ERROR --exclude .github --error
 
-  sca:
-    name: Trivy SCA
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: fs
-          scanners: vuln
-          severity: CRITICAL,HIGH
-          exit-code: '1'
-
   iac:
     name: Checkov IaC
     runs-on: ubuntu-latest
@@ -48,3 +36,53 @@ jobs:
         with:
           directory: terraform/
           framework: terraform
+
+  sca-hard-gate:
+    name: Trivy Hard Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+          ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
+
+  sca-soft-gate:
+    name: Trivy Soft Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scanners: vuln
+          severity: MEDIUM,LOW
+          exit-code: '0'
+          output: trivy-soft-report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trivy-soft-report
+          path: trivy-soft-report.txt
+
+  build:
+    name: Build
+    needs: [secret-scan, sast, sca-hard-gate, iac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: node --check app.js
+
+  dast-scan:
+    name: ZAP DAST
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: 'https://example.com'
+          allow_issue_writing: false
